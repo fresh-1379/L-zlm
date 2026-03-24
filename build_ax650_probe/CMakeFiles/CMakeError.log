@@ -1,0 +1,19 @@
+Performing C++ SOURCE FILE Test HAVE_MYSQL_OPT_EMBEDDED_CONNECTION failed with the following output:
+Change Dir: /home/l/workplace/ZLMediaKit/build_ax650_probe/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/usr/bin/gmake -f Makefile cmTC_5993f/fast && /usr/bin/gmake  -f CMakeFiles/cmTC_5993f.dir/build.make CMakeFiles/cmTC_5993f.dir/build
+gmake[1]: Entering directory '/home/l/workplace/ZLMediaKit/build_ax650_probe/CMakeFiles/CMakeTmp'
+Building CXX object CMakeFiles/cmTC_5993f.dir/src.cxx.o
+/home/l/workplace/AX650/SDK_V3.10.2/env/gcc-arm-9.2-2019.12-x86_64-aarch64-none-linux-gnu/bin/aarch64-none-linux-gnu-g++ --sysroot=/home/l/workplace/AX650/SDK_V3.10.2/env/gcc-arm-9.2-2019.12-x86_64-aarch64-none-linux-gnu/aarch64-none-linux-gnu/libc -DHAVE_MYSQL_OPT_EMBEDDED_CONNECTION  -fPIE -std=gnu++11 -o CMakeFiles/cmTC_5993f.dir/src.cxx.o -c /home/l/workplace/ZLMediaKit/build_ax650_probe/CMakeFiles/CMakeTmp/src.cxx
+/home/l/workplace/ZLMediaKit/build_ax650_probe/CMakeFiles/CMakeTmp/src.cxx:1:10: fatal error: mysql.h: No such file or directory
+    1 | #include <mysql.h>
+      |          ^~~~~~~~~
+compilation terminated.
+gmake[1]: *** [CMakeFiles/cmTC_5993f.dir/build.make:78: CMakeFiles/cmTC_5993f.dir/src.cxx.o] Error 1
+gmake[1]: Leaving directory '/home/l/workplace/ZLMediaKit/build_ax650_probe/CMakeFiles/CMakeTmp'
+gmake: *** [Makefile:127: cmTC_5993f/fast] Error 2
+
+
+Source file was:
+#include <mysql.h>
+int main() { int i = MYSQL_OPT_USE_EMBEDDED_CONNECTION; }

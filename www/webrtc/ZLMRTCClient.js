@@ -9000,7 +9000,10 @@ var ZLMRTCClient = (function (exports) {
 	      },
 	      usedatachannel: false,
 	      videoId: '',
-	      audioId: ''
+	      audioId: '',
+	      turnServer: '',
+	      turnUser: 'ZLMediaKit',
+	      turnPass: 'ZLMediaKit'
 	    };
 	    this.options = Object.assign({}, defaults, options);
 	    if (this.options.debug) {
@@ -9019,7 +9022,24 @@ var ZLMRTCClient = (function (exports) {
 	    this._remoteStream = null;
 	    this._localStream = null;
 	    this._tracks = [];
-	    this.pc = new RTCPeerConnection(null);
+	    const iceHost = (() => {
+	      try {
+	        return new URL(this.options.zlmsdpUrl).hostname;
+	      } catch (e) {
+	        return window.location.hostname;
+	      }
+	    })();
+	    const turnHost = this.options.turnServer || iceHost;
+	    const iceServers = [{
+	      urls: 'stun:' + iceHost + ':3478'
+	    }, {
+	      urls: ['turn:' + turnHost + ':3478?transport=udp', 'turn:' + turnHost + ':3478?transport=tcp'],
+	      username: this.options.turnUser,
+	      credential: this.options.turnPass
+	    }];
+	    this.pc = new RTCPeerConnection({
+	      iceServers
+	    });
 	    this.pc.onicecandidate = this.e.onicecandidate;
 	    this.pc.onicecandidateerror = this.e.onicecandidateerror;
 	    this.pc.ontrack = this.e.ontrack;
@@ -9033,6 +9053,29 @@ var ZLMRTCClient = (function (exports) {
 	      this.datachannel.onopen = this.e.ondatachannelopen;
 	    }
 	    if (!this.options.recvOnly && (this.options.audioEnable || this.options.videoEnable)) this.start();else this.receive();
+	  }
+	  _waitForIceGatheringComplete(timeoutMs = 12000) {
+	    if (this.pc.iceGatheringState === 'complete') {
+	      return Promise.resolve();
+	    }
+	    return new Promise(resolve => {
+	      let settled = false;
+	      const done = () => {
+	        if (settled) {
+	          return;
+	        }
+	        settled = true;
+	        this.pc.removeEventListener('icegatheringstatechange', onStateChange);
+	        resolve();
+	      };
+	      const onStateChange = () => {
+	        if (this.pc.iceGatheringState === 'complete') {
+	          done();
+	        }
+	      };
+	      this.pc.addEventListener('icegatheringstatechange', onStateChange);
+	      setTimeout(done, timeoutMs);
+	    });
 	  }
 	  receive() {
 
@@ -9054,11 +9097,14 @@ var ZLMRTCClient = (function (exports) {
 	    this.pc.createOffer().then(desc => {
 	      log(this.TAG, 'offer:', desc.sdp);
 	      this.pc.setLocalDescription(desc).then(() => {
+	        return this._waitForIceGatheringComplete();
+	      }).then(() => {
+	        const localSdp = this.pc.localDescription && this.pc.localDescription.sdp ? this.pc.localDescription.sdp : desc.sdp;
 	        axios({
 	          method: 'post',
 	          url: this.options.zlmsdpUrl,
 	          responseType: 'json',
-	          data: desc.sdp,
+	          data: localSdp,
 	          headers: {
 	            'Content-Type': 'text/plain;charset=utf-8'
 	          }
@@ -9167,11 +9213,14 @@ var ZLMRTCClient = (function (exports) {
 	      this.pc.createOffer().then(desc => {
 	        log(this.TAG, 'offer:', desc.sdp);
 	        this.pc.setLocalDescription(desc).then(() => {
+	          return this._waitForIceGatheringComplete();
+	        }).then(() => {
+	          const localSdp = this.pc.localDescription && this.pc.localDescription.sdp ? this.pc.localDescription.sdp : desc.sdp;
 	          axios({
 	            method: 'post',
 	            url: this.options.zlmsdpUrl,
 	            responseType: 'json',
-	            data: desc.sdp,
+	            data: localSdp,
 	            headers: {
 	              'Content-Type': 'text/plain;charset=utf-8'
 	            }

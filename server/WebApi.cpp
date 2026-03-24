@@ -103,6 +103,48 @@ using HttpApi = function<void(const Parser &parser, const HttpSession::HttpRespo
 // http api list
 static map<string, HttpApi, StrCaseCompare> s_map_api;
 
+#ifdef ENABLE_WEBRTC
+// Chrome may expose host candidates as "*.local" (mDNS). ZLM cannot resolve those
+// hostnames reliably on embedded targets, so rewrite them to the HTTP peer IP.
+static string normalizeWebrtcOfferSdp(const string &offer, const string &peer_ip) {
+    if (offer.empty() || peer_ip.empty()) {
+        return offer;
+    }
+    static const regex mdns_candidate_re(
+        R"((^a=candidate:[^\s]+\s+\d+\s+\w+\s+\d+\s+)([^\s]+\.local)(\s+\d+\s+typ\s+host.*$))",
+        regex_constants::icase);
+
+    string out;
+    out.reserve(offer.size() + 64);
+    size_t pos = 0;
+    size_t replaced = 0;
+    while (pos < offer.size()) {
+        auto end = offer.find('\n', pos);
+        auto len = (end == string::npos) ? (offer.size() - pos) : (end - pos + 1);
+        string line = offer.substr(pos, len);
+        pos += len;
+
+        string newline;
+        if (!line.empty() && line.back() == '\n') {
+            newline = "\n";
+            line.pop_back();
+        }
+
+        smatch match;
+        if (regex_match(line, match, mdns_candidate_re) && match.size() >= 4) {
+            line = match[1].str() + peer_ip + match[3].str();
+            ++replaced;
+        }
+        out.append(line).append(newline);
+    }
+
+    if (replaced) {
+        WarnL << "Rewrite mDNS ICE candidate in offer, count=" << replaced << ", peer_ip=" << peer_ip;
+    }
+    return out;
+}
+#endif // ENABLE_WEBRTC
+
 static void responseApi(int code, const string &msg, const HttpSession::HttpResponseInvoker &invoker, ApiRetException *ex = nullptr){
     Json::Value res;
     HttpSession::KeyValue headerOut;
@@ -2118,6 +2160,9 @@ void installWebApi() {
         CHECK_ARGS("type");
         auto type = allArgs["type"];
         auto offer = allArgs.args;
+#ifdef ENABLE_WEBRTC
+        offer = normalizeWebrtcOfferSdp(offer, sender.get_peer_ip());
+#endif
         CHECK(!offer.empty(), "http body(webrtc offer sdp) is empty");
 
         auto &session = static_cast<Session&>(sender);
@@ -2140,6 +2185,9 @@ void installWebApi() {
     static constexpr char delete_webrtc_url [] = "/index/api/delete_webrtc";
     static auto whip_whep_func = [](const char *type, API_ARGS_STRING_ASYNC) {
         auto offer = allArgs.args;
+#ifdef ENABLE_WEBRTC
+        offer = normalizeWebrtcOfferSdp(offer, sender.get_peer_ip());
+#endif
         CHECK(!offer.empty(), "http body(webrtc offer sdp) is empty");
 
         auto &session = static_cast<Session&>(sender);
