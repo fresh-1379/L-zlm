@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package zlmediakit.my_app.v1;
+
+service MediaAgent {
+  rpc OpenStream(OpenStreamRequest) returns (OpenStreamResponse);
+  rpc CloseStream(CloseStreamRequest) returns (CloseStreamResponse);
+  rpc GetStream(GetStreamRequest) returns (GetStreamResponse);
+  rpc ListStreams(ListStreamsRequest) returns (ListStreamsResponse);
+}
+
+enum RtpType {
+  RTP_TYPE_TCP = 0;
+  RTP_TYPE_UDP = 1;
+  RTP_TYPE_MULTICAST = 2;
+}
+
+enum StreamState {
+  STREAM_STATE_UNSPECIFIED = 0;
+  STREAM_STATE_OPENING = 1;
+  STREAM_STATE_ONLINE = 2;
+  STREAM_STATE_OFFLINE = 3;
+  STREAM_STATE_ERROR = 4;
+  STREAM_STATE_CLOSING = 5;
+}
+
+message StreamInfo {
+  string key = 1;
+  string vhost = 2;
+  string app = 3;
+  string stream = 4;
+  string source_url = 5;
+  string rtsp_url = 6;
+  StreamState state = 7;
+  bool registered = 8;
+  string last_error = 9;
+  int32 reader_count = 10;
+  int64 created_unix_ms = 11;
+}
+
+message OpenStreamRequest {
+  string source_url = 1;
+  string vhost = 2;
+  string app = 3;
+  string stream = 4;
+  RtpType rtp_type = 5;
+  int32 retry_count = 6;
+  int32 timeout_sec = 7;
+}
+
+message OpenStreamResponse {
+  bool created = 1;
+  StreamInfo stream = 2;
+}
+
+message CloseStreamRequest {
+  string vhost = 1;
+  string app = 2;
+  string stream = 3;
+}
+
+message CloseStreamResponse {
+  bool closed = 1;
+  string key = 2;
+}
+
+message GetStreamRequest {
+  string vhost = 1;
+  string app = 2;
+  string stream = 3;
+}
+
+message GetStreamResponse {
+  StreamInfo stream = 1;
+}
+
+message ListStreamsRequest {}
+
+message ListStreamsResponse {
+  repeated StreamInfo streams = 1;
+}

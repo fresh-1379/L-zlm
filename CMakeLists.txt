@@ -49,6 +49,7 @@ option(ENABLE_MEM_DEBUG "Enable Memory Debug" OFF)
 option(ENABLE_MP4 "Enable MP4" ON)
 option(ENABLE_MSVC_MT "Enable MSVC Mt/Mtd lib" ON)
 option(ENABLE_MYSQL "Enable MySQL" OFF)
+option(ENABLE_MY_APP "Build gRPC media-agent under my_app" ON)
 option(ENABLE_OPENSSL "Enable OpenSSL" ON)
 option(ENABLE_PLAYER "Enable Player" ON)
 option(ENABLE_RTPPROXY "Enable RTPPROXY" ON)
@@ -567,6 +568,10 @@ endif()
 
 if(ENABLE_API)
   add_subdirectory(api)
+endif()
+
+if(ENABLE_API AND ENABLE_MY_APP)
+  add_subdirectory(my_app)
 endif()
 
 ##############################################################################

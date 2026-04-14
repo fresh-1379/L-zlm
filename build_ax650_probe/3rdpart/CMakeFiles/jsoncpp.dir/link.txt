@@ -1,2 +1,0 @@
-/home/l/workplace/AX650/SDK_V3.10.2/env/gcc-arm-9.2-2019.12-x86_64-aarch64-none-linux-gnu/bin/aarch64-none-linux-gnu-ar qc ../../release/linux/Release/libjsoncpp.a CMakeFiles/jsoncpp.dir/jsoncpp/src/lib_json/json_reader.cpp.o CMakeFiles/jsoncpp.dir/jsoncpp/src/lib_json/json_value.cpp.o CMakeFiles/jsoncpp.dir/jsoncpp/src/lib_json/json_writer.cpp.o
-/home/l/workplace/AX650/SDK_V3.10.2/env/gcc-arm-9.2-2019.12-x86_64-aarch64-none-linux-gnu/bin/aarch64-none-linux-gnu-ranlib ../../release/linux/Release/libjsoncpp.a

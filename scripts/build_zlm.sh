@@ -18,16 +18,18 @@ IPC_RTSP=""
 
 AX_SDK_ROOT="/home/l/workplace/AX650/SDK_V3.10.2"
 AX_SRTP_PREFIX="/home/l/workplace/AX650/ax650-libsrtp2"
+A300_SDK_ROOT="/home/l/workplace/X200/A300"
+A300_SRTP_PREFIX="${AX_SRTP_PREFIX}"
 
 CMAKE_EXTRA_ARGS=()
 
 usage() {
-    cat <<'EOF'
+    cat <<'USAGE_EOF'
 Usage:
   scripts/build_zlm.sh [options]
 
 Options:
-  -t, --target <x86|ax650>         Build target platform (default: x86)
+  -t, --target <x86|ax650|a300>    Build target platform (default: x86)
   -b, --build-type <type>          CMake build type (default: Release)
   -d, --build-dir <dir>            Custom build directory
   -j, --jobs <N>                   Parallel build jobs (default: nproc)
@@ -38,7 +40,9 @@ Options:
       --box-ip <ip>                Used in package helper script / rtc.externIP
       --ipc-rtsp <url>             Default IPC RTSP URL in package helper script
       --ax-sdk-root <path>         AX650 SDK root (default preset path)
-      --ax-srtp-prefix <path>      AX650 libsrtp prefix (default: /tmp/ax650-libsrtp2)
+      --ax-srtp-prefix <path>      AX650 libsrtp prefix (default preset path)
+      --a300-sdk-root <path>       A300 SDK root (default preset path)
+      --a300-srtp-prefix <path>    A300 libsrtp prefix (default: reuse AX650 aarch64 bundle)
       --cmake-extra <arg>          Extra CMake arg, repeatable
       --dry-run                    Print commands without executing
   -h, --help                       Show this help
@@ -47,7 +51,8 @@ Examples:
   scripts/build_zlm.sh --target x86 --build-type Release
   scripts/build_zlm.sh --target ax650 --package-minimal --box-ip 192.168.0.49
   scripts/build_zlm.sh --target ax650 --package-minimal --package-profile ax240 --box-ip 192.168.0.240
-EOF
+  scripts/build_zlm.sh --target a300 --package-minimal --box-ip 192.168.0.49
+USAGE_EOF
 }
 
 log() {
@@ -143,6 +148,16 @@ parse_args() {
                 AX_SRTP_PREFIX="$2"
                 shift 2
                 ;;
+            --a300-sdk-root)
+                [[ $# -ge 2 ]] || die "missing value for $1"
+                A300_SDK_ROOT="$2"
+                shift 2
+                ;;
+            --a300-srtp-prefix)
+                [[ $# -ge 2 ]] || die "missing value for $1"
+                A300_SRTP_PREFIX="$2"
+                shift 2
+                ;;
             --cmake-extra)
                 [[ $# -ge 2 ]] || die "missing value for $1"
                 CMAKE_EXTRA_ARGS+=("$2")
@@ -165,8 +180,8 @@ parse_args() {
 
 validate_args() {
     case "${TARGET}" in
-        x86|ax650) ;;
-        *) die "--target must be x86 or ax650" ;;
+        x86|ax650|a300) ;;
+        *) die "--target must be x86, ax650 or a300" ;;
     esac
 
     case "${BUILD_TYPE}" in
@@ -186,6 +201,28 @@ validate_args() {
     fi
 }
 
+first_existing_dir() {
+    local path=""
+    for path in "$@"; do
+        [[ -d "${path}" ]] && {
+            echo "${path}"
+            return 0
+        }
+    done
+    return 1
+}
+
+first_existing_file() {
+    local path=""
+    for path in "$@"; do
+        [[ -f "${path}" ]] && {
+            echo "${path}"
+            return 0
+        }
+    done
+    return 1
+}
+
 configure_and_build() {
     require_cmd cmake
     require_cmd tar
@@ -202,14 +239,50 @@ configure_and_build() {
         -DENABLE_OBJCOPY=OFF
     )
 
-    if [[ "${TARGET}" == "ax650" ]]; then
-        local toolchain_bin="${AX_SDK_ROOT}/env/gcc-arm-9.2-2019.12-x86_64-aarch64-none-linux-gnu/bin"
-        local cc="${toolchain_bin}/aarch64-none-linux-gnu-gcc"
-        local cxx="${toolchain_bin}/aarch64-none-linux-gnu-g++"
-        local openssl_root="${AX_SDK_ROOT}/third-party/openssl"
+    if [[ "${TARGET}" == "ax650" || "${TARGET}" == "a300" ]]; then
+        local target_sdk_root=""
+        local target_srtp_prefix=""
+        local toolchain_bin=""
+        local cc=""
+        local cxx=""
+        local openssl_root=""
+        local openssl_include=""
+        local openssl_ssl_library=""
+        local openssl_crypto_library=""
+        local srtp_hint_option=""
 
-        [[ -x "${cc}" ]] || die "AX650 gcc not found: ${cc}"
-        [[ -x "${cxx}" ]] || die "AX650 g++ not found: ${cxx}"
+        case "${TARGET}" in
+            ax650)
+                target_sdk_root="${AX_SDK_ROOT}"
+                target_srtp_prefix="${AX_SRTP_PREFIX}"
+                srtp_hint_option="--ax-srtp-prefix"
+                toolchain_bin="${target_sdk_root}/env/gcc-arm-9.2-2019.12-x86_64-aarch64-none-linux-gnu/bin"
+                openssl_root="${target_sdk_root}/third-party/openssl"
+                ;;
+            a300)
+                target_sdk_root="${A300_SDK_ROOT}"
+                target_srtp_prefix="${A300_SRTP_PREFIX}"
+                srtp_hint_option="--a300-srtp-prefix"
+                toolchain_bin="${target_sdk_root}/toolchains/gcc-arm-9.2-2019.12-x86_64-aarch64-none-linux-gnu/bin"
+                openssl_include="$(first_existing_dir \
+                    "${target_sdk_root}/buildroot/output/A300/host/include" \
+                    "${target_sdk_root}/buildroot/output/A300_recovery/host/include" || true)"
+                openssl_ssl_library="$(first_existing_file \
+                    "${target_sdk_root}/buildroot/output/A300/ubuntu/usr/lib/aarch64-linux-gnu/libssl.so.1.1" \
+                    "${target_sdk_root}/buildroot/output/A300_recovery/target/usr/lib/libssl.so.1.1" \
+                    "${target_sdk_root}/buildroot/intellif/board/edge10_a55/fs-overlay/usr/lib/libssl.so.1.1" || true)"
+                openssl_crypto_library="$(first_existing_file \
+                    "${target_sdk_root}/buildroot/output/A300/ubuntu/usr/lib/aarch64-linux-gnu/libcrypto.so.1.1" \
+                    "${target_sdk_root}/buildroot/output/A300_recovery/target/usr/lib/libcrypto.so.1.1" \
+                    "${target_sdk_root}/buildroot/intellif/board/edge10_a55/fs-overlay/usr/lib/libcrypto.so.1.1" || true)"
+                ;;
+        esac
+
+        cc="${toolchain_bin}/aarch64-none-linux-gnu-gcc"
+        cxx="${toolchain_bin}/aarch64-none-linux-gnu-g++"
+
+        [[ -x "${cc}" ]] || die "${TARGET} gcc not found: ${cc}"
+        [[ -x "${cxx}" ]] || die "${TARGET} g++ not found: ${cxx}"
 
         cmake_args+=(
             -DCMAKE_SYSTEM_NAME=Linux
@@ -218,18 +291,28 @@ configure_and_build() {
             -DCMAKE_CXX_COMPILER="${cxx}"
         )
 
-        if [[ -d "${openssl_root}" ]]; then
-            cmake_args+=(-DOPENSSL_ROOT_DIR="${openssl_root}")
+        if [[ "${TARGET}" == "ax650" ]]; then
+            if [[ -d "${openssl_root}" ]]; then
+                cmake_args+=(-DOPENSSL_ROOT_DIR="${openssl_root}")
+            else
+                warn "OpenSSL root not found for AX650: ${openssl_root}"
+            fi
+        elif [[ -n "${openssl_include}" && -n "${openssl_ssl_library}" && -n "${openssl_crypto_library}" ]]; then
+            cmake_args+=(
+                -DOPENSSL_INCLUDE_DIR="${openssl_include}"
+                -DOPENSSL_SSL_LIBRARY="${openssl_ssl_library}"
+                -DOPENSSL_CRYPTO_LIBRARY="${openssl_crypto_library}"
+            )
         else
-            warn "OpenSSL root not found for AX650: ${openssl_root}"
+            warn "A300 OpenSSL files not found in expected locations under ${target_sdk_root}; use --cmake-extra to pass OPENSSL_INCLUDE_DIR/OPENSSL_SSL_LIBRARY/OPENSSL_CRYPTO_LIBRARY if needed"
         fi
 
-        [[ -d "${AX_SRTP_PREFIX}" ]] || die "SRTP prefix not found: ${AX_SRTP_PREFIX} (set with --ax-srtp-prefix)"
-        [[ -f "${AX_SRTP_PREFIX}/include/srtp2/srtp.h" ]] || die "missing SRTP header: ${AX_SRTP_PREFIX}/include/srtp2/srtp.h"
-        if [[ ! -f "${AX_SRTP_PREFIX}/lib/libsrtp2.a" && ! -f "${AX_SRTP_PREFIX}/lib/libsrtp2.so" ]]; then
-            die "missing SRTP library: ${AX_SRTP_PREFIX}/lib/libsrtp2.a(.so)"
+        [[ -d "${target_srtp_prefix}" ]] || die "SRTP prefix not found for ${TARGET}: ${target_srtp_prefix} (set with ${srtp_hint_option})"
+        [[ -f "${target_srtp_prefix}/include/srtp2/srtp.h" ]] || die "missing SRTP header: ${target_srtp_prefix}/include/srtp2/srtp.h"
+        if [[ ! -f "${target_srtp_prefix}/lib/libsrtp2.a" && ! -f "${target_srtp_prefix}/lib/libsrtp2.so" ]]; then
+            die "missing SRTP library: ${target_srtp_prefix}/lib/libsrtp2.a(.so)"
         fi
-        cmake_args+=(-DSRTP_PREFIX="${AX_SRTP_PREFIX}")
+        cmake_args+=(-DSRTP_PREFIX="${target_srtp_prefix}")
     fi
 
     if [[ "${#CMAKE_EXTRA_ARGS[@]}" -gt 0 ]]; then
@@ -274,27 +357,42 @@ write_package_helpers() {
     printf -v box_default_escaped '%q' "${box_default}"
     printf -v ipc_default_escaped '%q' "${ipc_default}"
 
-    cat > "${pkg_dir}/run_media_server.sh" <<'EOF'
+    cat > "${pkg_dir}/run_media_server.sh" <<'EOF_RUN'
 #!/usr/bin/env bash
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 exec "${DIR}/MediaServer" -c "${DIR}/config.ini" -s "${DIR}/default.pem" "$@"
-EOF
+EOF_RUN
     chmod +x "${pkg_dir}/run_media_server.sh"
 
-cat > "${pkg_dir}/quick_add_ipc_stream.sh" <<EOF
+cat > "${pkg_dir}/quick_add_ipc_stream.sh" <<EOF_HELPER
 #!/usr/bin/env bash
 set -euo pipefail
 
 DIR="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 API_IP="\${BOX_IP:-127.0.0.1}"
 PUBLIC_IP="\${PUBLIC_IP:-${box_default_escaped}}"
-BOX_PORT="\${BOX_PORT:-${http_port}}"
+DEFAULT_BOX_PORT="${http_port}"
+BOX_PORT="\${BOX_PORT:-}"
 IPC_RTSP="\${1:-\${IPC_RTSP:-${ipc_default_escaped}}}"
 APP="\${APP:-live}"
 STREAM="\${STREAM:-ipc001}"
 VHOST="\${VHOST:-__defaultVhost__}"
 SECRET="\$(sed -n 's/^secret=//p' "\${DIR}/config.ini" | head -n 1 | tr -d '\r\n')"
+
+detect_http_port() {
+  local port
+  port="\$(awk 'BEGIN{sec=""} /^\\[/{sec=\$0} sec=="[http]" && /^port=/{sub(/^[^=]*=/,""); gsub(/\\r/,""); print; exit}' "\${DIR}/config.ini")"
+  if [[ -n "\${port}" ]]; then
+    echo "\${port}"
+  else
+    echo "\${DEFAULT_BOX_PORT}"
+  fi
+}
+
+if [[ -z "\${BOX_PORT}" ]]; then
+  BOX_PORT="\$(detect_http_port)"
+fi
 
 if [[ -z "\${SECRET}" ]]; then
   echo "secret is empty in \${DIR}/config.ini" >&2
@@ -330,10 +428,10 @@ echo
 echo "WebRTC URL: webrtc://\${PUBLIC_IP}/\${APP}/\${STREAM}"
 echo "Web page:   http://\${PUBLIC_IP}:\${BOX_PORT}/webrtc/index.html"
 echo "Tip: open page and set URL to the WebRTC URL above, then click play."
-EOF
+EOF_HELPER
     chmod +x "${pkg_dir}/quick_add_ipc_stream.sh"
 
-    cat > "${pkg_dir}/QUICK_START.md" <<EOF
+    cat > "${pkg_dir}/QUICK_START.md" <<EOF_QUICK
 # ZLMediaKit WebRTC Quick Start
 
 1. Start MediaServer
@@ -366,7 +464,7 @@ Or pass RTSP URL manually:
 - Run \`./quick_add_ipc_stream.sh\` again (or automate this in your startup script).
 
 > If the box is behind NAT, set \`[rtc] externIP\` in \`config.ini\` to a reachable public IP.
-EOF
+EOF_QUICK
 }
 
 create_minimal_package() {
